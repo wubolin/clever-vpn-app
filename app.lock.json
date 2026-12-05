@@ -1,17 +1,18 @@
 {
   "template": {
     "version": "main",
-    "sha": ""
+    "sha": "7e7e0d37c366290afd4060411774ac4c82bef040"
   },
-  "studio": "0.1.0",
+  "studio": "formal-store-v0.0.2",
   "bundle_id": {
-    "android": "com.example.nextvpn",
-    "ios": "com.example.nextvpn",
-    "macos": "com.example.nextvpn",
-    "windows": "com.example.nextvpn"
+    "android": "com.wubolin.clevervpn.test",
+    "ios": "com.wubolin.clevervpn.test",
+    "macos": "com.wubolin.clevervpn.test",
+    "macos_ex": "com.wubolin.clevervpn.test.ex",
+    "windows": "com.wubolin.clevervpn.test"
   },
   "crm": {
-    "base": "",
-    "id": ""
+    "base": "https://bolinwu.clever-panel.win",
+    "id": "594e4145-995a-4d7b-b992-0f8926b4f438"
   }
 }
