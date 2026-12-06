@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>账户</title>
+<link rel="stylesheet" href="app.css">
+<script src="_brand.js"></script>
+<script src="icons.js"></script>
+<script src="shell-guard.js"></script>
+<script src="api.js"></script>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+</head>
+<!-- tab 根页面：没有返回。订阅状态/邮箱/订单/诊断/退出；订单只读。 -->
+<body data-auth="in" data-studio-id="account">
+<div class="page">
+
+  <header class="topbar"><h1>账户</h1></header>
+
+  <div class="sync" id="sync" data-state="loading" role="status" aria-live="polite" data-studio-id="account.sync">
+    <span class="spin" aria-hidden="true"></span>
+    <span class="sync-text" data-sync-text>正在加载账户…</span>
+    <button class="link-btn" type="button" data-sync-refresh id="refreshSub">刷新</button>
+  </div>
+
+  <div id="acctError"></div>
+  <div id="cta"></div>
+  <div id="sub">
+    <div class="card sk-card" style="margin-top:8px" aria-hidden="true">
+      <span class="sk-block"></span><span class="sk-block" style="width:70%"></span>
+    </div>
+  </div>
+
+  <div class="sec">账号</div>
+  <div class="list" data-studio-id="account.email">
+    <div class="row"><span class="grow">邮箱<div class="sub" id="email">—</div></span></div>
+  </div>
+
+  <div class="sec">诊断</div>
+  <div class="list" id="diag" data-studio-id="account.diag"></div>
+
+  <div class="sec">诊断日志</div>
+  <div class="list" id="recentLogs" data-studio-id="account.logs"></div>
+  <a class="row" href="logs.html" style="margin-top:8px" data-studio-id="account.logs.all">
+    <span class="grow">查看全部日志</span><span class="val" id="logCount"></span><span class="chev">›</span>
+  </a>
+
+  <div class="sec">订单</div>
+  <div class="list" id="orders" data-studio-id="account.orders">
+    <div class="sk-row"><span class="grow"><span class="sk-line w60"></span></span></div>
+  </div>
+
+  <div class="sec">更多</div>
+  <div class="list">
+    <a class="row" href="redeem.html" data-studio-id="account.redeem"><span class="grow">兑换礼包</span><span class="val" id="giftDot"></span><span class="chev">›</span></a>
+    <a class="row" href="settings.html"><span class="grow">设置</span><span class="chev">›</span></a>
+    <a class="row" data-link="support"><span class="grow">帮助与客服</span><span class="chev">›</span></a>
+  </div>
+
+  <div class="list" style="margin-top:16px">
+    <button class="row" id="logout" type="button" data-studio-id="account.logout">
+      <span class="grow" style="color:var(--bad)">退出登录</span>
+    </button>
+  </div>
+</div>
+<nav data-tabs="account"></nav>
+
+<script>
+UI.page(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var me = null;
+  var sub = null;
+  var orders = [];
+  var gifts = null;
+  var loading = false;
+  var sync = UI.syncBar('#sync', function () { return loadAll(true); });
+
+  function toneClass(tone) {
+    if (tone === 'success') return ' ok';
+    if (tone === 'info') return ' on';
+    if (tone === 'warn') return ' warn';
+    return '';
+  }
+
+  function paintMe() {
+    $('email').textContent = (me && me.user && me.user.email) || '—';
+    paintDiag();
+  }
+
+  function paintGiftDot() {
+    var n = gifts && gifts.available_count;
+    $('giftDot').innerHTML = n > 0 ? '<span class="pill on small">' + n + '</span>' : '';
+  }
+
+  function paintSub(s) {
+    sub = s;
+    var box = $('sub');
+    var cta = $('cta');
+    if (s && s.status === 'active') {
+      cta.innerHTML = '';
+      var rows = [];
+      rows.push(['到期时间', s.expires_at ? UI.date(s.expires_at) : '永久']);
+      if (s.licence_limit != null) rows.push(['设备额度', s.licence_limit + ' 台']);
+      if (s.unlimited) rows.push(['流量', '不限量']);
+      else if (s.remaining_gb != null) rows.push(['剩余流量', s.remaining_gb + ' GB']);
+      if (s.next_reset_at) rows.push(['下次重置', UI.date(s.next_reset_at)]);
+      box.innerHTML = '<div class="card" style="margin-top:8px" data-studio-id="account.subscription">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">' +
+        '<span class="state-label">当前订阅</span>' +
+        (s.tag ? '<span class="pill small' + toneClass(s.tag_tone) + '">' + UI.esc(s.tag) + '</span>' : '') + '</div>' +
+        '<p class="note" style="margin-top:4px">' + UI.esc(s.status_text || '') + '</p>' +
+        '<div class="list tight" style="margin-top:12px;border:0">' +
+        rows.map(function (r) {
+          return '<div class="row"><span class="grow">' + UI.esc(r[0]) + '</span><span class="val">' + UI.esc(r[1]) + '</span></div>';
+        }).join('') + '</div>' +
+        '<a class="btn plain" href="plans.html" style="margin-top:8px">续费或更换套餐</a></div>';
+      paintDiag();
+      return;
+    }
+
+    box.innerHTML = '';
+    var provisioning = s && s.status === 'provisioning';
+    var title = provisioning ? '正在开通' : s && s.status === 'none' ? '还没有订阅' : '订阅不可用';
+    var text = (s && s.status_text) || (provisioning ? '稍等片刻，开通后即可连接。' : '订阅后即可连接。');
+    cta.innerHTML = '<div class="card" style="margin-top:8px">' +
+      '<div class="state-label">' + UI.esc(title) + '</div>' +
+      '<p style="margin-top:4px">' + UI.esc(text) + '</p>' +
+      (provisioning ? '' : '<a class="btn primary" href="plans.html" style="margin-top:16px">' +
+        (s && s.status === 'inactive' ? '查看续费方案' : '查看套餐') + '</a>') +
+      '</div>';
+    paintDiag();
+  }
+
+  // 诊断只用服务端字段：订阅 status/status_text、用户 id/uuid。
+  // 不展示激活码，也不把订阅的其它字段搬进来。
+  function paintDiag() {
+    var rows = [];
+    if (me && me.user) {
+      if (me.user.id != null) rows.push(['用户 ID', String(me.user.id)]);
+      if (me.user.uuid) rows.push(['支持编号', me.user.uuid]);
+    }
+    rows.push(['订阅状态', sub ? (sub.status_text || sub.status || '—') : '—']);
+    $('diag').innerHTML = rows.map(function (r) {
+      return '<div class="row"><span class="grow">' + UI.esc(r[0]) + '</span><span class="val">' + UI.esc(r[1]) + '</span></div>';
+    }).join('');
+  }
+
+  function paintOrders(list) {
+    orders = list || [];
+    if (!orders.length) {
+      $('orders').innerHTML = '<div class="row"><span class="grow note">还没有订单</span></div>';
+      return;
+    }
+    $('orders').innerHTML = orders.map(function (o) {
+      return '<div class="row"><span class="grow">' + UI.esc(o.title || '订单') +
+        '<div class="sub">' + UI.esc(UI.date(o.created_at)) +
+        (o.tag ? ' · <span class="pill small' + toneClass(o.tag_tone) + '">' + UI.esc(o.tag) + '</span>' : '') +
+        '</div></span>' +
+        '<span class="val">' + UI.esc(o.amount_text || '') + '<div class="sub">' + UI.esc(o.status_text || '') + '</div></span></div>';
+    }).join('');
+  }
+
+  function logLevelName(level) {
+    if (level === 'error') return '错误';
+    if (level === 'warn') return '警告';
+    if (level === 'debug') return '调试';
+    return '信息';
+  }
+
+  function paintRecentLogs() {
+    var all = UI.logs();
+    var list = all.slice(0, 3);
+    if (!list.length) {
+      $('recentLogs').innerHTML = '<div class="row"><span class="grow note">还没有日志记录</span></div>';
+    } else {
+      $('recentLogs').innerHTML = list.map(function (e) {
+        return '<div class="log-row"><span class="log-time">' + UI.time(e.t) + '</span>' +
+          '<span class="log-level ' + UI.esc(e.l) + '">' + logLevelName(e.l) + '</span>' +
+          '<span class="log-msg">' + UI.esc(e.m) + '</span></div>';
+      }).join('');
+    }
+    $('logCount').textContent = all.length ? all.length + ' 条' : '';
+  }
+
+  function apply(name, r) {
+    if (!r || !r.data) return;
+    if (name === 'me') { me = r.data; paintMe(); }
+    if (name === 'subscription') { paintSub(r.data); }
+    if (name === 'orders') { paintOrders((r.data && r.data.items) || []); }
+    if (name === 'gifts') { gifts = r.data; paintGiftDot(); }
+  }
+
+  function hitOf(name) {
+    try { return window.AppData ? AppData[name].peek() : null; } catch (e) { return null; }
+  }
+
+  function maxAt(list) {
+    var at = 0;
+    list.forEach(function (r) { if (r && r.meta.updatedAt > at) at = r.meta.updatedAt; });
+    return at;
+  }
+
+  function minAt(list) {
+    var at = 0;
+    list.forEach(function (r) {
+      var t = r && r.meta && r.meta.updatedAt;
+      if (t && (!at || t < at)) at = t;
+    });
+    return at;
+  }
+
+  async function loadOne(name, force, errors) {
+    var hit = hitOf(name);
+    if (hit) apply(name, hit);
+    try {
+      var r = await AppData[name].get({ refresh: !!force });
+      apply(name, r);
+      if (r && r.error) errors.push(r.error);
+      return r;
+    } catch (e) {
+      if (e && e.status === 401) { Api.clearToken(); UI.go('login.html'); return null; }
+      errors.push(e);
+      return null;
+    }
+  }
+
+  // 手动刷新订阅必须走原始 /subscription：账户页的“刷新”要能取到 code 并同步给壳。
+  async function loadSubRaw(errors) {
+    try {
+      var s = await Api.subscription();
+      AppData.subscription.save(s);
+      paintSub(s);
+      return s;
+    } catch (e) {
+      if (e && e.status === 401) { Api.clearToken(); UI.go('login.html'); return null; }
+      errors.push(e);
+      return null;
+    }
+  }
+
+  async function loadAll(manual) {
+    if (loading) return { state: 'fresh', message: '正在刷新…' };
+    loading = true;
+
+    var names = ['me', 'subscription', 'orders', 'gifts'];
+    var need = names.filter(function (name) {
+      var hit = hitOf(name);
+      return manual || !hit || hit.meta.dirty;
+    });
+    if (manual || need.length) sync.loading(manual ? '正在刷新账户…' : '正在同步…');
+
+    var errors = [];
+    var results = [];
+
+    // 展示资源：缓存 fresh 且非手动 ⇒ 不联网。
+    var jobs = [
+      loadOne('me', manual, errors),
+      loadOne('orders', manual, errors),
+      loadOne('gifts', manual, errors),
+    ];
+    // 订阅：手动走原始（要 code 激活）；自动只补缺失/dirty 的展示副本。
+    var rawJob = manual ? loadSubRaw(errors) : loadOne('subscription', false, errors);
+    jobs.push(rawJob);
+
+    var done = await Promise.all(jobs);
+    done.forEach(function (r) { if (r) results.push(r); });
+
+    var at = manual ? Date.now() : maxAt(results);
+    loading = false;
+
+    if (manual) {
+      var rawSub = await rawJob;
+      // 有 code 且还没激活 → 顺手同步给壳（已连接先断开，避免激活报错）
+      if (rawSub && rawSub.code) {
+        var st = await bridge.state().catch(function () { return null; });
+        if (st && (st.status === 'connected' || st.status === 'connecting')) {
+          try { await bridge.disconnect(); } catch (e) { /* 继续 */ }
+        }
+        try { await bridge.activate(rawSub.code); } catch (e) { /* 激活失败不挡刷新 */ }
+      }
+      UI.toast(errors.length ? '部分信息刷新失败' : '已刷新', errors.length ? 'bad' : 'ok');
+    }
+
+    if (errors.length) {
+      var hasData = !!(me || sub || orders.length || gifts);
+      if (sync) {
+        if (hasData) sync.offline(at);
+        else sync.error('账户信息同步失败，点刷新重试');
+      }
+      UI.alert($('acctError'), {
+        sig: 'acct|' + errors.map(function (e) { return (e && e.message) || ''; }).join('|'),
+        tone: 'warn',
+        title: '部分信息没有更新',
+        text: (errors[0] && errors[0].message) || '检查网络后重试。',
+        actions: [{ label: '重试', act: 'retry' }],
+        onAction: function (act) { if (act === 'retry') loadAll(true); },
+      });
+    } else {
+      UI.alert($('acctError'), { title: '', text: '' });
+      if (sync) {
+        var anyStale = done.some(function (r) { return r && r.meta && r.meta.stale; });
+        if (anyStale) sync.stale(minAt(done));
+        else if (at) sync.fresh(at);
+        else sync.fresh(0, '已是最新');
+      }
+    }
+
+    paintRecentLogs();
+    return { state: errors.length ? 'offline' : 'fresh', message: errors.length ? '部分信息刷新失败' : '已刷新' };
+  }
+
+  // 启动：先画本地缓存；只有缺失/dirty/手动才联网。
+  (function boot() {
+    var hits = ['me', 'subscription', 'orders', 'gifts'].map(hitOf);
+    hits.forEach(function (hit, i) {
+      if (!hit) return;
+      apply(['me', 'subscription', 'orders', 'gifts'][i], hit);
+    });
+    paintRecentLogs();
+
+    var anyDirty = hits.some(function (h) { return h && h.meta.dirty; });
+    var anyMissing = hits.some(function (h) { return !h; });
+    var anyExpired = hits.some(function (h) { return h && h.meta.staleReason === 'business_expired'; });
+    if (anyDirty || anyMissing || anyExpired) {
+      loadAll(false);
+    } else if (sync) {
+      var at = maxAt(hits);
+      if (hits.some(function (h) { return h && h.meta.stale; })) sync.stale(minAt(hits));
+      else if (at) sync.fresh(at);
+      else sync.fresh(0, '已是最新');
+    }
+  })();
+
+  $('logout').onclick = async function () {
+    var yes = await UI.confirm({ title: '退出登录', message: '退出后需要重新验证邮箱。', ok: '退出' });
+    if (!yes) return;
+    try { await Api.logout(); } catch (e) { /* 登出幂等 */ }
+    try { await bridge.deactivate(); } catch (e) { /* 已断开 */ }
+    Api.clearToken();   // 清凭据 + 清本地 CRM 缓存
+    UI.go('welcome.html');
+  };
+});
+</script>
+</body>
+</html>

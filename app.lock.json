@@ -1,0 +1,18 @@
+{
+  "template": {
+    "version": "main",
+    "sha": "2b1e14b539999a984798a0b1052214ea30879d98"
+  },
+  "studio": "0.1.0",
+  "bundle_id": {
+    "android": "win.clever-panel.bolinwu",
+    "ios": "win.clever-panel.bolinwu",
+    "macos": "win.clever-panel.bolinwu",
+    "macos_ex": "win.clever-panel.bolinwu.ex",
+    "windows": "win.clever-panel.bolinwu"
+  },
+  "crm": {
+    "base": "https://bolinwu.clever-panel.win",
+    "id": "594e4145-995a-4d7b-b992-0f8926b4f438"
+  }
+}

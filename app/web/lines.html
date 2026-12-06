@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>线路</title>
+<link rel="stylesheet" href="app.css">
+<script src="_brand.js"></script>
+<script src="icons.js"></script>
+<script src="shell-guard.js"></script>
+<script src="api.js"></script>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+</head>
+<!-- tab 根页面：平铺列表 + 搜索；选中就地生效，行尾只用勾不用 ›。 -->
+<body data-auth="in" data-studio-id="lines">
+<div class="page">
+
+  <header class="topbar">
+    <h1>线路</h1>
+    <button class="nav-btn end txt" id="dc" type="button" hidden data-studio-id="lines.disconnect">断开</button>
+  </header>
+
+  <div class="sync" id="sync" data-state="loading" role="status" aria-live="polite" data-studio-id="lines.sync">
+    <span class="spin" aria-hidden="true"></span>
+    <span class="sync-text" data-sync-text>正在加载线路…</span>
+    <button class="link-btn" type="button" data-sync-refresh>刷新</button>
+  </div>
+
+  <input class="input" id="q" type="search" placeholder="搜索线路" autocomplete="off"
+         style="margin-top:4px" data-studio-id="lines.search">
+
+  <div class="list" id="list" role="radiogroup" aria-label="线路" aria-busy="true" style="margin-top:12px" data-studio-id="lines.list">
+    <div class="sk-row"><span class="sk-dot"></span><span class="grow"><span class="sk-line w60"></span></span></div>
+    <div class="sk-row"><span class="sk-dot"></span><span class="grow"><span class="sk-line w40"></span></span></div>
+    <div class="sk-row"><span class="sk-dot"></span><span class="grow"><span class="sk-line w80"></span></span></div>
+  </div>
+
+  <p class="note" id="note" style="margin-top:16px" aria-live="polite">x3 表示按 3 倍流量计费。</p>
+</div>
+<nav data-tabs="lines"></nav>
+
+<script>
+UI.page(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var lines = [];
+  var state = null;
+  var lastStateKey = '';
+  var lastListKey = '';
+  var refreshing = false;
+  var linesAt = 0;
+  var sync = UI.syncBar('#sync', function () { return refreshLines(true); });
+
+  function currentId() {
+    if (state && state.line) return state.line.id;
+    var saved = 0;
+    try { saved = Number(localStorage.getItem('app.line')) || 0; } catch (e) { saved = 0; }
+    if (saved && lineById(saved)) return saved;
+    var def = lines.filter(function (l) { return l.isDefault; })[0];
+    return def ? def.id : (lines[0] ? lines[0].id : 0);
+  }
+
+  function lineById(id) { return lines.filter(function (l) { return l.id === id; })[0]; }
+
+  function paintNote() {
+    var st = state && state.status;
+    $('note').textContent = st === 'connected' ? '已连接，切换需确认。'
+      : st === 'connecting' ? '连接中…'
+        : 'x3 表示按 3 倍流量计费。';
+    $('dc').hidden = !(st === 'connected' || st === 'connecting');
+  }
+
+  function paintState(s) {
+    if (!s) return;
+    state = s;
+    var key = [s.status, s.line && s.line.id].join('|');
+    if (key === lastStateKey) return;   // 流量 tick 不重绘列表
+    lastStateKey = key;
+    paintNote();
+    render();
+  }
+
+  function emptyHtml(title, text, retry) {
+    return '<div class="empty"><b>' + UI.esc(title) + '</b>' + UI.esc(text) +
+      (retry ? '<div style="margin-top:16px"><button class="btn plain" data-retry type="button">刷新</button></div>' : '') +
+      '</div>';
+  }
+
+  function rowHtml(line, cur) {
+    var on = line.id === cur;
+    return '<button class="row" data-pick="' + line.id + '" role="radio" aria-checked="' + on + '">' +
+      UI.lineIcon(line) +
+      '<span class="grow">' + UI.esc(line.label) +
+      (line.isDefault ? ' <span class="badge">默认</span>' : '') + '</span>' +
+      '<span class="val" title="流量系数">x' + (line.factor || 1) + '</span>' +
+      (on ? '<span class="chk"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.check + '</svg></span>' : '') +
+      '</button>';
+  }
+
+  function render() {
+    var cur = currentId();
+    var q = $('q').value.trim().toLowerCase();
+    var list = lines.filter(function (l) { return !q || String(l.label).toLowerCase().indexOf(q) >= 0; });
+    $('list').setAttribute('aria-busy', 'false');
+    if (!lines.length) {
+      $('list').innerHTML = emptyHtml('暂无可用线路', '点刷新重试，或联系客服。', true);
+      bindRetry();
+      return;
+    }
+    if (!list.length) {
+      $('list').innerHTML = emptyHtml('没有匹配的线路', '换个关键词试试。', false);
+      return;
+    }
+    $('list').innerHTML = list.map(function (l) { return rowHtml(l, cur); }).join('');
+    $('list').querySelectorAll('[data-pick]').forEach(function (b) {
+      b.onclick = function () { pick(Number(b.getAttribute('data-pick'))); };
+    });
+  }
+
+  function bindRetry() {
+    var b = $('list').querySelector('[data-retry]');
+    if (b) b.onclick = function () { if (sync) sync.run(); };
+  }
+
+  function applyLines(res) {
+    var next = (res && res.lines) || [];
+    var key = JSON.stringify(next);
+    if (key === lastListKey) return false;
+    lastListKey = key;
+    lines = next;
+    render();
+    return true;
+  }
+
+  async function refreshLines(manual) {
+    if (refreshing) return { state: 'fresh', message: '正在刷新…' };
+    refreshing = true;
+    if (sync) sync.loading('正在刷新线路…');
+    try {
+      var res = await bridge.lines({ refresh: true });
+      applyLines(res);
+      try {
+        linesAt = Date.now();
+        localStorage.setItem('app.lines.at', String(linesAt));
+      } catch (e) { /* 忽略 */ }
+      if (sync) sync.fresh(linesAt);
+      UI.log('info', '线路刷新：' + lines.length + ' 条');
+      return { state: 'fresh', message: '线路已刷新' };
+    } catch (e) {
+      UI.log('warn', '线路刷新失败：' + ((e && e.message) || '未知错误'));
+      if (!lines.length) {
+        $('list').innerHTML = emptyHtml('线路加载失败', UI.errText(e, '检查网络后重试。'), true);
+        bindRetry();
+        $('list').setAttribute('aria-busy', 'false');
+        if (sync) sync.error('线路加载失败，点刷新重试');
+        return { state: 'error', message: '线路加载失败，点刷新重试' };
+      }
+      if (sync) sync.offline(linesAt);
+      return { state: 'offline', message: '刷新失败 · 显示上次线路' };
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  async function setLine(id) {
+    try {
+      await bridge.setLine(id);
+      try { localStorage.setItem('app.line', String(id)); } catch (e) { /* 忽略 */ }
+      render();
+    } catch (e) {
+      UI.toast(UI.errText(e, '切换线路失败'), 'bad');
+    }
+  }
+
+  async function pick(id) {
+    if (id === currentId()) return;
+    var target = lineById(id);
+    if (!target) return;
+    var st = state || { status: 'disconnected' };
+    if (st.status === 'connecting') return;
+    if (st.status !== 'connected') { await setLine(id); return; }
+    var yes = await UI.confirm({ title: '切换到 ' + target.label, message: '当前连接会断开。', ok: '切换' });
+    if (!yes) return;
+    try {
+      await bridge.disconnect();
+      await setLine(id);
+    } catch (e) {
+      UI.toast(UI.errText(e, '切换失败'), 'bad');
+    }
+  }
+
+  // 启动：先读 kit 本地线路缓存；只有“缓存为空”才自动向服务端刷一次。
+  // 有线路时保持“app 本地缓存”语义，刷新由用户主动触发。
+  (async function boot() {
+    bridge.on('state', paintState);
+    bridge.state().then(paintState).catch(function () { paintNote(); });
+
+    try {
+      var cached = await bridge.lines();
+      applyLines(cached);
+      try { linesAt = Number(localStorage.getItem('app.lines.at')) || 0; } catch (e) { linesAt = 0; }
+
+      if (!lines.length) {
+        await refreshLines(false);
+        return;
+      }
+      if (!sync) return;
+      if (linesAt) {
+        var age = Date.now() - linesAt;
+        if (age > 10 * 60 * 1000) sync.stale(linesAt);
+        else sync.fresh(linesAt);
+      } else {
+        sync.fresh(0, '线路来自本机 · 可刷新');
+      }
+    } catch (e) {
+      UI.log('warn', '线路加载失败：' + ((e && e.message) || '未知错误'));
+      $('list').innerHTML = emptyHtml('线路加载失败', UI.errText(e, '检查网络后重试。'), true);
+      bindRetry();
+      $('list').setAttribute('aria-busy', 'false');
+      if (sync) sync.error('线路加载失败，点刷新重试');
+    }
+  })();
+
+  $('dc').onclick = async function () {
+    try { await bridge.disconnect(); } catch (e) { /* state() 才是真相 */ }
+  };
+
+  $('q').oninput = render;
+});
+</script>
+</body>
+</html>
