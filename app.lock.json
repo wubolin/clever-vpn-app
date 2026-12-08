@@ -1,15 +1,15 @@
 {
   "template": {
-    "version": "main",
-    "sha": "2b1e14b539999a984798a0b1052214ea30879d98"
+    "version": "template-v1.0.1",
+    "sha": "659e58d75e034bcbe1c5974d94d28f3eccd67697"
   },
   "studio": "0.1.0",
   "bundle_id": {
-    "android": "win.clever-panel.bolinwu",
-    "ios": "win.clever-panel.bolinwu",
-    "macos": "win.clever-panel.bolinwu",
-    "macos_ex": "win.clever-panel.bolinwu.ex",
-    "windows": "win.clever-panel.bolinwu"
+    "android": "win.cleverpanel.bolinwu",
+    "ios": "win.cleverpanel.bolinwu",
+    "macos": "win.cleverpanel.bolinwu",
+    "macos_ex": "win.cleverpanel.bolinwu.ex",
+    "windows": "win.cleverpanel.bolinwu"
   },
   "crm": {
     "base": "https://bolinwu.clever-panel.win",
