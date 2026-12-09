@@ -1,7 +1,7 @@
 {
   "template": {
-    "version": "template-v1.0.3",
-    "sha": "d0e038e52295d36c88c12361539c6800ef6bacf5"
+    "version": "template-v1.0.4",
+    "sha": "5fc42c6be6cf930d75212698f7217a8ca01f694b"
   },
   "studio": "0.1.0",
   "bundle_id": {
