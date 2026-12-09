@@ -1,17 +1,18 @@
 {
   "template": {
-    "version": "main",
-    "sha": ""
+    "version": "template-v1.0.4",
+    "sha": "5fc42c6be6cf930d75212698f7217a8ca01f694b"
   },
   "studio": "0.1.0",
   "bundle_id": {
-    "android": "com.example.nextvpn",
-    "ios": "com.example.nextvpn",
-    "macos": "com.example.nextvpn",
-    "windows": "com.example.nextvpn"
+    "android": "win.cleverpanel.bolinwu",
+    "ios": "win.cleverpanel.bolinwu",
+    "macos": "win.cleverpanel.bolinwu",
+    "macos_ex": "win.cleverpanel.bolinwu.ex",
+    "windows": "win.cleverpanel.bolinwu"
   },
   "crm": {
-    "base": "",
-    "id": ""
+    "base": "https://bolinwu.clever-panel.win",
+    "id": "594e4145-995a-4d7b-b992-0f8926b4f438"
   }
 }
